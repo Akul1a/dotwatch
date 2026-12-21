@@ -5,8 +5,8 @@
 **A lightweight, real-time time-machine for your dotfiles and configs.**
 Every save is a snapshot. Every mistake is one `dotwatch undo` away.
 
-[![GitHub Release](https://img.shields.io/github/v/release/Akul1a/dotwatch?style=flat-square&color=6e56cf)](https://github.com/Akul1a/dotwatch/releases)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/Akul1a/dotwatch/release.yml?style=flat-square&label=build)](https://github.com/Akul1a/dotwatch/actions)
+[![GitHub Release](https://img.shields.io/github/v/release/Akul1a/dotwatch?style=flat-square&color=6e56cf&cacheSeconds=300)](https://github.com/Akul1a/dotwatch/releases)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/Akul1a/dotwatch/release.yml?style=flat-square&label=build&cacheSeconds=300)](https://github.com/Akul1a/dotwatch/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.74%2B-orange?style=flat-square&logo=rust)](https://www.rust-lang.org)
 [![Platforms](https://img.shields.io/badge/platform-linux-lightgrey?style=flat-square&logo=linux&logoColor=white)](#installation)
