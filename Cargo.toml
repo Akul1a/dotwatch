@@ -1,0 +1,31 @@
+[package]
+name = "dotwatch"
+version = "0.1.0"
+edition = "2021"
+description = "Local time machine for your config files: snapshots every save, rollback with one command"
+license = "MIT"
+repository = "https://github.com/Akul1a/dotwatch"
+readme = "README.md"
+keywords = ["dotfiles", "backup", "inotify", "snapshot", "cli"]
+categories = ["command-line-utilities", "filesystem"]
+
+[[bin]]
+name = "dotwatch"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
+notify = "7"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+similar = "2"
+toml = "0.8"
+zstd = "0.13"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

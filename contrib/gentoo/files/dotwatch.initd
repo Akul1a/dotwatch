@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+
+description="dotwatch - local time machine for config files"
+
+command="/usr/bin/dotwatch"
+command_args="daemon"
+command_background="yes"
+pidfile="/run/dotwatch.pid"
+output_log="/var/log/dotwatch.log"
+error_log="/var/log/dotwatch.log"
+
+depend() {
+    need localmount
+    after bootmisc
+}
+
+start_pre() {
+    checkpath --directory --owner root:root --mode 0755 /var/log
+}

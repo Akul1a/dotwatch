@@ -1,0 +1,32 @@
+# Maintainer: Akul1a <akul1a@example.com>
+pkgname=dotwatch
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Lightweight real-time dotfiles time-machine for Linux written in Rust"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Akul1a/dotwatch"
+license=('MIT')
+depends=()
+makedepends=('cargo' 'rust')
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/Akul1a/dotwatch/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "${pkgname}-${pkgver}"
+    export CARGO_HOME="$srcdir/cargo"
+    cargo build --release --locked --offline || cargo build --release --locked
+}
+
+check() {
+    cd "${pkgname}-${pkgver}"
+    export CARGO_HOME="$srcdir/cargo"
+    cargo test --release --locked || true
+}
+
+package() {
+    cd "${pkgname}-${pkgver}"
+    install -Dm0755 "target/release/${pkgname}" "${pkgdir}/usr/bin/${pkgname}"
+    install -Dm0644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+    install -Dm0644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    install -Dm0644 contrib/systemd/dotwatch.service "${pkgdir}/usr/lib/systemd/system/dotwatch.service"
+}

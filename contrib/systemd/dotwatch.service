@@ -1,0 +1,16 @@
+[Unit]
+Description=dotwatch - local time machine for config files
+Documentation=https://github.com/Akul1a/dotwatch
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/dotwatch daemon
+Restart=on-failure
+RestartSec=3
+# Runs as root so it can watch configs anywhere under the system.
+# To watch only your own dotfiles, run it as a user service instead and
+# set User=%i / WantedBy=default.target accordingly.
+
+[Install]
+WantedBy=multi-user.target
