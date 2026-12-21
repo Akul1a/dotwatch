@@ -15,11 +15,11 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-chrono = { version = "0.2.0"] }
-clap = { version = "0.2.0"] }
+chrono = { version = "0.4", features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
 notify = "7"
-rusqlite = { version = "0.2.0"] }
-serde = { version = "0.2.0"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 similar = "2"
 toml = "0.8"
