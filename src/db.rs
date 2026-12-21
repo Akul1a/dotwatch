@@ -220,6 +220,7 @@ pub fn prune_older_than(conn: &Connection, cutoff: i64) -> Result<usize> {
     Ok(changed)
 }
 
+/// Count snapshots in the database, optionally filtered by path.
 pub fn count_snapshots(conn: &Connection, path: Option<&str>) -> Result<i64> {
     let count: i64 = match path {
         Some(p) => conn.query_row(

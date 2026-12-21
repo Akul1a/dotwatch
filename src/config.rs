@@ -35,7 +35,8 @@ pub fn normalize_path(input: &str) -> String {
     resolved.to_string_lossy().into_owned()
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Config {
     /// Optional override for the SQLite database location.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -66,6 +67,17 @@ fn default_ignore_patterns() -> Vec<String> {
 
 fn default_max_snapshots() -> usize {
     50
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            db_path: None,
+            ignore: default_ignore_patterns(),
+            max_snapshots_per_file: default_max_snapshots(),
+            watches: Vec::new(),
+        }
+    }
 }
 
 impl Config {

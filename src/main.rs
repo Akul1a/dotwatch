@@ -73,6 +73,9 @@ enum Command {
         /// Vacuum the database to reclaim disk space
         #[arg(long)]
         vacuum: bool,
+        /// Simulate pruning without making actual database changes
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
@@ -97,6 +100,6 @@ fn run(cli: Cli) -> Result<()> {
         Command::List { path, limit } => commands::list(path, limit),
         Command::Restore { id } => commands::restore(id),
         Command::Undo { minutes } => commands::undo(minutes),
-        Command::Prune { keep, older_than_days, vacuum } => commands::prune(keep, older_than_days, vacuum),
+        Command::Prune { keep, older_than_days, vacuum, dry_run } => commands::prune(keep, older_than_days, vacuum, dry_run),
     }
 }

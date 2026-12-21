@@ -140,6 +140,32 @@ pub fn status(filter: Option<String>) -> Result<()> {
     if printed == 0 {
         println!("no watched paths matched the filter");
     }
+    if filter.is_none() {
+        print_storage_stats(&conn, &cfg)?;
+    }
+    Ok(())
+}
+
+/// Print where the snapshots live and how big the store is.
+fn print_storage_stats(conn: &rusqlite::Connection, cfg: &Config) -> Result<()> {
+    let db_path = cfg.resolved_db_path();
+    let total = db::count_snapshots(conn, None)?;
+    let size_bytes = match std::fs::metadata(&db_path) {
+        Ok(meta) => meta.len() as i64,
+        Err(_) => 0,
+    };
+    let size_kib = size_bytes / 1024;
+    println!();
+    println!(
+        "storage: {} ({})",
+        db_path.display(),
+        if size_kib < 1024 {
+            format!("{size_kib} KiB")
+        } else {
+            format!("{:.1} MiB", size_kib as f64 / 1024.0)
+        }
+    );
+    println!("snapshots stored: {total}");
     Ok(())
 }
 
@@ -367,7 +393,7 @@ pub fn undo(minutes: i64) -> Result<()> {
     Ok(())
 }
 
-pub fn prune(keep: usize, older_than_days: Option<i64>, vacuum: bool) -> Result<()> {
+pub fn prune(keep: usize, older_than_days: Option<i64>, vacuum: bool, dry_run: bool) -> Result<()> {
     let cfg = Config::load_or_default()?;
     let db_path = cfg.resolved_db_path();
     let conn = db::open(&db_path)?;
@@ -377,9 +403,24 @@ pub fn prune(keep: usize, older_than_days: Option<i64>, vacuum: bool) -> Result<
     if keep > 0 {
         let watches = db::list_watches(&conn)?;
         for path in watches {
-            let removed = db::prune_keep_for_path(&conn, &path, keep as i64)?;
+            let removed = if dry_run {
+                let mut stmt = conn.prepare(
+                    "SELECT COUNT(*) FROM snapshots WHERE path = ?1 AND id NOT IN (
+                         SELECT id FROM snapshots WHERE path = ?1
+                         ORDER BY created_at DESC, id DESC LIMIT ?2
+                     )",
+                )?;
+                let count: i64 = stmt.query_row(rusqlite::params![path, keep as i64], |row| row.get(0))?;
+                count as usize
+            } else {
+                db::prune_keep_for_path(&conn, &path, keep as i64)?
+            };
             if removed > 0 {
-                println!("pruned {removed} old snapshot(s) for {path} (keeping newest {keep})");
+                if dry_run {
+                    println!("[dry-run] would prune {removed} old snapshot(s) for {path} (keeping newest {keep})");
+                } else {
+                    println!("pruned {removed} old snapshot(s) for {path} (keeping newest {keep})");
+                }
                 total_removed += removed;
             }
         }
@@ -390,19 +431,35 @@ pub fn prune(keep: usize, older_than_days: Option<i64>, vacuum: bool) -> Result<
             anyhow::bail!("--older-than-days must be positive");
         }
         let cutoff = now_ts() - days * 86400;
-        let removed = db::prune_older_than(&conn, cutoff)?;
-        println!("pruned {removed} snapshot(s) older than {days} day(s)");
+        let removed = if dry_run {
+            let mut stmt = conn.prepare("SELECT COUNT(*) FROM snapshots WHERE created_at < ?1")?;
+            let count: i64 = stmt.query_row(rusqlite::params![cutoff], |row| row.get(0))?;
+            count as usize
+        } else {
+            db::prune_older_than(&conn, cutoff)?
+        };
+        if dry_run {
+            println!("[dry-run] would prune {removed} snapshot(s) older than {days} day(s)");
+        } else {
+            println!("pruned {removed} snapshot(s) older than {days} day(s)");
+        }
         total_removed += removed;
     }
 
     if vacuum {
-        println!("vacuuming database...");
-        conn.execute("VACUUM", [])?;
-        println!("database vacuumed");
+        if dry_run {
+            println!("[dry-run] would vacuum database");
+        } else {
+            println!("vacuuming database...");
+            conn.execute("VACUUM", [])?;
+            println!("database vacuumed");
+        }
     }
 
     let remaining = db::count_snapshots(&conn, None)?;
-    if total_removed == 0 && !vacuum {
+    if dry_run {
+        println!("[dry-run] prune simulation complete: would remove {total_removed} snapshot(s), {remaining} remain in database");
+    } else if total_removed == 0 && !vacuum {
         println!("nothing to prune ({remaining} snapshot(s) in database)");
     } else {
         println!(

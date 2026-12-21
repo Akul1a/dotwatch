@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.1] - 2026-12-21
+### Added
+- `--dry-run` flag for `dotwatch prune` to preview removals.
+- Storage stats in `dotwatch status` (database location, size in KiB/MiB, total snapshot count).
+
 ## [0.2.0] - 2026-12-21
 ### Added
 - Ignore patterns (`ignore = [...]`) with glob support in `config.toml`.
