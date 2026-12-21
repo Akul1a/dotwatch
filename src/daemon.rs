@@ -16,6 +16,8 @@ pub fn run(_foreground: bool) -> Result<()> {
     let db_path = cfg.resolved_db_path();
     let conn = db::open(&db_path)?;
     let db_canon = std::fs::canonicalize(&db_path).ok();
+    let globs = snap::compile_globs(&cfg.ignore);
+    let max_per_file = cfg.max_snapshots_per_file.max(1) as i64;
 
     let watches = if cfg.watches.is_empty() {
         db::list_watches(&conn)?
@@ -36,14 +38,18 @@ pub fn run(_foreground: bool) -> Result<()> {
             eprintln!("warning: skipping missing path {watch}");
             continue;
         }
-        let mode = if pb.is_dir() {
-            RecursiveMode::Recursive
+        if pb.is_file() {
+            if is_ignored(watch, globs.as_ref(), db_canon.as_deref()) {
+                eprintln!("warning: ignoring watched path matching ignore patterns: {watch}");
+                continue;
+            }
+            watcher
+                .watch(&pb, RecursiveMode::NonRecursive)
+                .with_context(|| format!("watch {watch}"))?;
         } else {
-            RecursiveMode::NonRecursive
-        };
-        watcher
-            .watch(&pb, mode)
-            .with_context(|| format!("watch {watch}"))?;
+            // Non-recursive per directory: ignored subtrees never get an inotify watch.
+            add_dir_watches(&mut watcher, &pb, globs.as_ref(), db_canon.as_deref())?;
+        }
         watched_roots.push(watch.clone());
         eprintln!("watching {watch}");
     }
@@ -52,14 +58,12 @@ pub fn run(_foreground: bool) -> Result<()> {
     for watch in &watched_roots {
         let pb = PathBuf::from(watch);
         if pb.is_file() {
-            let _ = capture(&conn, watch, "initial");
+            let _ = capture(&conn, watch, "initial", max_per_file);
         } else if pb.is_dir() {
-            let mut files = Vec::new();
-            collect_files(&pb, &mut files)?;
-            for file in files {
-                let path_str = file.to_string_lossy();
-                if !is_ignored(&path_str, db_canon.as_deref()) {
-                    let _ = capture(&conn, &path_str, "initial");
+            for file in walk_files(&pb, globs.as_ref()) {
+                let path_str = file.to_string_lossy().into_owned();
+                if !is_ignored(&path_str, globs.as_ref(), db_canon.as_deref()) {
+                    let _ = capture(&conn, &path_str, "initial", max_per_file);
                 }
             }
         }
@@ -88,10 +92,26 @@ pub fn run(_foreground: bool) -> Result<()> {
                     if !under_roots(&path_str, &watched_roots) {
                         continue;
                     }
-                    if is_ignored(&path_str, db_canon.as_deref()) {
+                    if is_ignored(&path_str, globs.as_ref(), db_canon.as_deref()) {
                         continue;
                     }
                     if path.is_dir() {
+                        // A new directory appeared: pick up watches and baseline
+                        // snapshots for its non-ignored contents.
+                        if matches!(kind, EventKind::Create(_)) {
+                            let _ = add_dir_watches(
+                                &mut watcher,
+                                &path,
+                                globs.as_ref(),
+                                db_canon.as_deref(),
+                            );
+                            for file in walk_files(&path, globs.as_ref()) {
+                                let file_str = file.to_string_lossy().into_owned();
+                                if !is_ignored(&file_str, globs.as_ref(), db_canon.as_deref()) {
+                                    let _ = capture(&conn, &file_str, "initial", max_per_file);
+                                }
+                            }
+                        }
                         continue;
                     }
                     pending.insert(path_str, (kind.clone(), Instant::now() + DEBOUNCE));
@@ -115,7 +135,7 @@ pub fn run(_foreground: bool) -> Result<()> {
                 let event_kind = classify(&kind);
                 let pb = Path::new(&path_str);
                 if pb.exists() {
-                    if let Err(err) = capture(&conn, &path_str, event_kind) {
+                    if let Err(err) = capture(&conn, &path_str, event_kind, max_per_file) {
                         eprintln!("failed to snapshot {path_str}: {err:#}");
                     }
                 } else if let Err(err) = capture_deleted(&conn, &path_str) {
@@ -147,9 +167,15 @@ fn under_roots(path: &str, roots: &[String]) -> bool {
         .any(|root| path == root || path.starts_with(&format!("{root}/")))
 }
 
-/// Skip our own backups, editor swap/temp files, the database and `.git` internals.
-fn is_ignored(path: &str, db_canon: Option<&Path>) -> bool {
+/// Skip our own backups, editor swap/temp files, the database, `.git` internals
+/// and every path matching the configured ignore globs.
+fn is_ignored(path: &str, globs: Option<&globset::GlobSet>, db_canon: Option<&Path>) -> bool {
     if snap::is_ignored_name(path) {
+        return true;
+    }
+    // Directories are also tested with a trailing slash so patterns like
+    // `**/node_modules/**` match the directory itself, not only its contents.
+    if snap::matches_globs(globs, path) || snap::matches_globs(globs, &format!("{path}/")) {
         return true;
     }
     match db_canon {
@@ -163,25 +189,69 @@ fn is_ignored(path: &str, db_canon: Option<&Path>) -> bool {
     }
 }
 
-fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-    for entry in std::fs::read_dir(dir)? {
+/// Attach a non-recursive inotify watch to `dir` and every non-ignored
+/// subdirectory. Ignored subtrees are never visited at all.
+fn add_dir_watches(
+    watcher: &mut notify::RecommendedWatcher,
+    dir: &Path,
+    globs: Option<&globset::GlobSet>,
+    db_canon: Option<&Path>,
+) -> Result<()> {
+    let dir_str = dir.to_string_lossy().into_owned();
+    if is_ignored(&dir_str, globs, db_canon) {
+        return Ok(());
+    }
+    watcher
+        .watch(dir, RecursiveMode::NonRecursive)
+        .with_context(|| format!("watch {}", dir.display()))?;
+    for entry in std::fs::read_dir(dir).with_context(|| format!("read dir {}", dir.display()))? {
         let entry = entry?;
-        let file_type = entry.file_type()?;
-        let path = entry.path();
-        if file_type.is_dir() {
-            if path.file_name().map(|n| n == ".git").unwrap_or(false) {
-                continue;
-            }
-            collect_files(&path, out)?;
-        } else if file_type.is_file() {
-            out.push(path);
+        if entry.file_type()?.is_dir() {
+            add_dir_watches(watcher, &entry.path(), globs, db_canon)?;
         }
     }
     Ok(())
 }
 
-/// Read a file, compress it and insert a snapshot unless it matches the last one.
-fn capture(conn: &rusqlite::Connection, path_str: &str, event_kind: &str) -> Result<bool> {
+/// Collect regular files under `dir`, skipping ignored subtrees entirely.
+fn walk_files(dir: &Path, globs: Option<&globset::GlobSet>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    walk_files_inner(dir, globs, &mut out);
+    out
+}
+
+fn walk_files_inner(dir: &Path, globs: Option<&globset::GlobSet>, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        let path_str = path.to_string_lossy().into_owned();
+        if file_type.is_dir() {
+            if is_ignored(&path_str, globs, None) {
+                continue;
+            }
+            walk_files_inner(&path, globs, out);
+        } else if file_type.is_file() {
+            out.push(path);
+        }
+    }
+}
+
+/// Read a file, compress it and insert a snapshot unless it matches the last
+/// one, then rotate so only the newest `max_per_file` snapshots remain.
+fn capture(
+    conn: &rusqlite::Connection,
+    path_str: &str,
+    event_kind: &str,
+    max_per_file: i64,
+) -> Result<bool> {
     let bytes = std::fs::read(path_str)?;
     let sha = snap::sha256_hex(&bytes);
 
@@ -201,6 +271,10 @@ fn capture(conn: &rusqlite::Connection, path_str: &str, event_kind: &str) -> Res
         &compressed,
         chrono::Local::now().timestamp(),
     )?;
+    let rotated = db::prune_keep_for_path(conn, path_str, max_per_file)?;
+    if rotated > 0 {
+        eprintln!("rotated {rotated} old snapshot(s) for {path_str}");
+    }
     eprintln!("snapshot #{id} {event_kind} {path_str} ({} bytes)", bytes.len());
     Ok(true)
 }

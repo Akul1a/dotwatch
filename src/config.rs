@@ -40,9 +40,32 @@ pub struct Config {
     /// Optional override for the SQLite database location.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub db_path: Option<String>,
+    /// Glob patterns of paths to ignore (e.g. "**/.git/**", "**/node_modules/**", "*.bak").
+    #[serde(default = "default_ignore_patterns")]
+    pub ignore: Vec<String>,
+    /// Maximum snapshots to keep per file (older ones are pruned during capture/prune).
+    #[serde(default = "default_max_snapshots")]
+    pub max_snapshots_per_file: usize,
     /// Absolute paths (files or directories) to watch.
     #[serde(default)]
     pub watches: Vec<String>,
+}
+
+fn default_ignore_patterns() -> Vec<String> {
+    vec![
+        "**/.git/**".into(),
+        "**/node_modules/**".into(),
+        "**/Cache/**".into(),
+        "**/Code Cache/**".into(),
+        "**/GPUCache/**".into(),
+        "*.bak".into(),
+        "*.swp".into(),
+        "*.tmp".into(),
+    ]
+}
+
+fn default_max_snapshots() -> usize {
+    50
 }
 
 impl Config {

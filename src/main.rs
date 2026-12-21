@@ -62,6 +62,18 @@ enum Command {
         #[arg(default_value_t = 5)]
         minutes: i64,
     },
+    /// Prune old snapshots (by count, age, or vacuum the database)
+    Prune {
+        /// Keep only N newest snapshots per file (0 to skip count pruning)
+        #[arg(long, default_value_t = 50)]
+        keep: usize,
+        /// Prune snapshots older than this number of days
+        #[arg(long)]
+        older_than_days: Option<i64>,
+        /// Vacuum the database to reclaim disk space
+        #[arg(long)]
+        vacuum: bool,
+    },
 }
 
 fn main() {
@@ -85,5 +97,6 @@ fn run(cli: Cli) -> Result<()> {
         Command::List { path, limit } => commands::list(path, limit),
         Command::Restore { id } => commands::restore(id),
         Command::Undo { minutes } => commands::undo(minutes),
+        Command::Prune { keep, older_than_days, vacuum } => commands::prune(keep, older_than_days, vacuum),
     }
 }

@@ -199,3 +199,35 @@ pub fn first_snapshot_at_or_after(
     .optional()
     .map_err(Into::into)
 }
+
+/// Keep only the newest `keep` snapshots for one path. Returns deleted rows.
+pub fn prune_keep_for_path(conn: &Connection, path: &str, keep: i64) -> Result<usize> {
+    let changed = conn.execute(
+        "DELETE FROM snapshots WHERE path = ?1 AND id NOT IN (
+             SELECT id FROM snapshots WHERE path = ?1
+             ORDER BY created_at DESC, id DESC LIMIT ?2
+         )",
+        params![path, keep],
+    )?;
+    Ok(changed)
+}
+
+pub fn prune_older_than(conn: &Connection, cutoff: i64) -> Result<usize> {
+    let changed = conn.execute(
+        "DELETE FROM snapshots WHERE created_at < ?1",
+        params![cutoff],
+    )?;
+    Ok(changed)
+}
+
+pub fn count_snapshots(conn: &Connection, path: Option<&str>) -> Result<i64> {
+    let count: i64 = match path {
+        Some(p) => conn.query_row(
+            "SELECT COUNT(*) FROM snapshots WHERE path = ?1",
+            params![p],
+            |row| row.get(0),
+        )?,
+        None => conn.query_row("SELECT COUNT(*) FROM snapshots", [], |row| row.get(0))?,
+    };
+    Ok(count)
+}

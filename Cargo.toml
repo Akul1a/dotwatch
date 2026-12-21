@@ -1,6 +1,6 @@
 [package]
 name = "dotwatch"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Local time machine for your config files: snapshots every save, rollback with one command"
 license = "MIT"
@@ -15,15 +15,16 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-chrono = { version = "0.4", features = ["clock"] }
-clap = { version = "4", features = ["derive"] }
+chrono = { version = "0.2.0"] }
+clap = { version = "0.2.0"] }
 notify = "7"
-rusqlite = { version = "0.32", features = ["bundled"] }
-serde = { version = "1", features = ["derive"] }
+rusqlite = { version = "0.2.0"] }
+serde = { version = "0.2.0"] }
 sha2 = "0.10"
 similar = "2"
 toml = "0.8"
 zstd = "0.13"
+globset = "0.4"
 
 [profile.release]
 lto = true

@@ -366,3 +366,48 @@ pub fn undo(minutes: i64) -> Result<()> {
     }
     Ok(())
 }
+
+pub fn prune(keep: usize, older_than_days: Option<i64>, vacuum: bool) -> Result<()> {
+    let cfg = Config::load_or_default()?;
+    let db_path = cfg.resolved_db_path();
+    let conn = db::open(&db_path)?;
+
+    let mut total_removed = 0;
+
+    if keep > 0 {
+        let watches = db::list_watches(&conn)?;
+        for path in watches {
+            let removed = db::prune_keep_for_path(&conn, &path, keep as i64)?;
+            if removed > 0 {
+                println!("pruned {removed} old snapshot(s) for {path} (keeping newest {keep})");
+                total_removed += removed;
+            }
+        }
+    }
+
+    if let Some(days) = older_than_days {
+        if days <= 0 {
+            anyhow::bail!("--older-than-days must be positive");
+        }
+        let cutoff = now_ts() - days * 86400;
+        let removed = db::prune_older_than(&conn, cutoff)?;
+        println!("pruned {removed} snapshot(s) older than {days} day(s)");
+        total_removed += removed;
+    }
+
+    if vacuum {
+        println!("vacuuming database...");
+        conn.execute("VACUUM", [])?;
+        println!("database vacuumed");
+    }
+
+    let remaining = db::count_snapshots(&conn, None)?;
+    if total_removed == 0 && !vacuum {
+        println!("nothing to prune ({remaining} snapshot(s) in database)");
+    } else {
+        println!(
+            "prune complete: removed {total_removed} snapshot(s), {remaining} remain in database"
+        );
+    }
+    Ok(())
+}

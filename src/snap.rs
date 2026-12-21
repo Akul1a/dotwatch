@@ -34,3 +34,30 @@ pub fn is_ignored_name(path: &str) -> bool {
         .unwrap_or_default();
     name.ends_with('~') || path.contains("/.git/") || name == ".git"
 }
+
+/// Compile a set of glob patterns; returns `None` when there is nothing to match.
+pub fn compile_globs(patterns: &[String]) -> Option<globset::GlobSet> {
+    if patterns.is_empty() {
+        return None;
+    }
+    let mut builder = globset::GlobSetBuilder::new();
+    for pattern in patterns {
+        match globset::Glob::new(pattern) {
+            Ok(glob) => {
+                builder.add(glob);
+            }
+            Err(err) => {
+                eprintln!("warning: invalid ignore pattern '{pattern}': {err}");
+            }
+        }
+    }
+    builder.build().ok()
+}
+
+/// Check a path against compiled glob patterns.
+pub fn matches_globs(globs: Option<&globset::GlobSet>, path: &str) -> bool {
+    match globs {
+        Some(set) => set.is_match(path),
+        None => false,
+    }
+}
